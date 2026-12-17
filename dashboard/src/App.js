@@ -9,6 +9,28 @@ import './index.css';
 /* Constants & helpers                                                 */
 /* ------------------------------------------------------------------ */
 
+const RENDER_PRODUCTION_API_URL = 'https://ecogrid-sentinel-api.onrender.com';
+const LOCAL_API_URL = 'http://localhost:8000';
+
+function resolveApiBaseUrl() {
+  const configured = process.env.REACT_APP_API_URL;
+  if (configured && configured.trim()) {
+    return configured.trim().replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return LOCAL_API_URL;
+    }
+  }
+  return process.env.NODE_ENV === 'production' ? RENDER_PRODUCTION_API_URL : LOCAL_API_URL;
+}
+
+const apiClient = axios.create({
+  baseURL: resolveApiBaseUrl(),
+  timeout: 15000,
+});
+
 const RISK_COLORS = { High: '#ef4444', Medium: '#f59e0b', Low: '#22c55e' };
 const RISK_ORDER = { High: 0, Medium: 1, Low: 2 };
 const VEGETATION_COLORS = { High: '#15803d', Medium: '#84cc16', Low: '#d9f99d', Unknown: '#94a3b8' };
@@ -88,16 +110,16 @@ function FlyTo({ spot }) {
 function Legend() {
   return (
     <div className="legend">
-      <b>Risk</b>
-      {Object.entries(RISK_COLORS).map(([k, c]) => (
-        <span key={`risk-${k}`}>
+      <b>NDVI line heatmap</b>
+      {Object.entries(VEGETATION_COLORS).filter(([k]) => k !== 'Unknown').map(([k, c]) => (
+        <span key={`vegetation-${k}`}>
           <i style={{ background: c }} />
           {k}
         </span>
       ))}
-      <b>NDVI</b>
-      {Object.entries(VEGETATION_COLORS).filter(([k]) => k !== 'Unknown').map(([k, c]) => (
-        <span key={`vegetation-${k}`}>
+      <b>Prediction points</b>
+      {Object.entries(RISK_COLORS).map(([k, c]) => (
+        <span key={`risk-${k}`}>
           <i style={{ background: c }} />
           {k}
         </span>
@@ -106,7 +128,7 @@ function Legend() {
   );
 }
 
-function RiskMap({ spots, lines, layers, pick, selected, fitKey }) {
+function RiskMap({ spots, lines, corridorRisk, layers, pick, selected, fitKey }) {
   return (
     <div className="map">
       <MapContainer center={[22.5, 82]} zoom={5} preferCanvas style={{ height: '100%', width: '100%' }}>
@@ -115,9 +137,31 @@ function RiskMap({ spots, lines, layers, pick, selected, fitKey }) {
           attribution="&copy; OpenStreetMap contributors"
         />
         {layers.line && lines && (
+          <GeoJSON key={`line-base-${lines.features.length}`} data={lines} style={{ color: '#172a3a', weight: 2.5, opacity: 1 }} />
+        )}
+        {layers.corridorRisk && corridorRisk && corridorRisk.features && (
+          <GeoJSON
+            key={`corridor-risk-${corridorRisk.features.length}`}
+            data={corridorRisk}
+            style={(feature) => ({
+              color: VEGETATION_COLORS[feature.properties.vegetation_level] || '#94a3b8',
+              weight: feature.properties.vegetation_level === 'High' ? 11 : 9,
+              opacity: 0.68,
+            })}
+            onEachFeature={(feature, layer) => {
+              const p = feature.properties || {};
+              layer.bindTooltip(
+                `Transmission segment ${p.segment_id ?? 'n/a'} · ` +
+                `${p.vegetation_level || 'Unknown'} NDVI vegetation · ` +
+                `NDVI ${p.ndvi != null ? Number(p.ndvi).toFixed(2) : 'n/a'} · ` +
+                `${p.risk_category || 'Unknown'} prediction priority`
+              );
+            }}
+          />
+        )}
+        {layers.line && lines && (
           <>
-            <GeoJSON key={`glow-${lines.features.length}`} data={lines} style={{ color: '#55a66a', weight: 10, opacity: 0.15 }} />
-            <GeoJSON key={`line-${lines.features.length}`} data={lines} style={{ color: '#172a3a', weight: 2 }} />
+            <GeoJSON key={`line-core-${lines.features.length}`} data={lines} style={{ color: '#172a3a', weight: 2, opacity: 1 }} />
           </>
         )}
         {layers.hotspots &&
@@ -156,15 +200,13 @@ function RiskMap({ spots, lines, layers, pick, selected, fitKey }) {
   );
 }
 
-/* ------------------------------------------------------------------ */
 /* Pages                                                               */
 /* ------------------------------------------------------------------ */
 
-function Overview({ spots, lines, layers, pick, selected, fitKey, inspectedCount }) {
+function Overview({ spots, lines, corridorRisk, layers, pick, selected, fitKey, inspectedCount }) {
   const high = spots.filter((s) => s.risk === 'High').length;
   const med = spots.filter((s) => s.risk === 'Medium').length;
   const nearest = spots.length ? Math.min(...spots.map((s) => s.d)) : 0;
-
   return (
     <>
       <div className="kpis">
@@ -198,7 +240,7 @@ function Overview({ spots, lines, layers, pick, selected, fitKey, inspectedCount
           </div>
           <span className="hint">Click any point for details</span>
         </div>
-        <RiskMap spots={spots} lines={lines} layers={layers} pick={pick} selected={selected} fitKey={fitKey} />
+        <RiskMap spots={spots} lines={lines} corridorRisk={corridorRisk} layers={layers} pick={pick} selected={selected} fitKey={fitKey} />
       </section>
 
       <div className="two">
@@ -222,7 +264,7 @@ function Overview({ spots, lines, layers, pick, selected, fitKey, inspectedCount
   );
 }
 
-function Explorer({ spots, allSpots, lines, layers, setLayers, riskFilter, setRiskFilter, maxDist, setMaxDist, search, setSearch, pick, selected, fitKey, resetView }) {
+function Explorer({ spots, allSpots, lines, corridorRisk, layers, setLayers, riskFilter, setRiskFilter, maxDist, setMaxDist, search, setSearch, pick, selected, fitKey, resetView }) {
   return (
     <>
       <div className="explorer">
@@ -264,7 +306,8 @@ function Explorer({ spots, allSpots, lines, layers, setLayers, riskFilter, setRi
           <h3>Map layers</h3>
           {[
             ['line', 'Transmission lines'],
-            ['hotspots', 'Risk hotspots'],
+            ['corridorRisk', 'NDVI line heatmap'],
+            ['hotspots', 'Prediction heatmap'],
           ].map(([key, label]) => (
             <label className="check" key={key}>
               <input
@@ -287,7 +330,7 @@ function Explorer({ spots, allSpots, lines, layers, setLayers, riskFilter, setRi
             </div>
             <span className="hint">{spots.length} segment{spots.length === 1 ? '' : 's'} shown</span>
           </div>
-          <RiskMap spots={spots} lines={lines} layers={layers} pick={pick} selected={selected} fitKey={fitKey} />
+            <RiskMap spots={spots} lines={lines} corridorRisk={corridorRisk} layers={layers} pick={pick} selected={selected} fitKey={fitKey} />
         </section>
       </div>
     </>
@@ -649,13 +692,14 @@ export default function App() {
   const [page, setPage] = useState('Overview');
   const [spots, setSpots] = useState([]);
   const [lines, setLines] = useState(null);
+  const [corridorRisk, setCorridorRisk] = useState(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(null);
   const [riskFilter, setRiskFilter] = useState({ High: true, Medium: true, Low: true });
   const [maxDist, setMaxDist] = useState(3000);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [layers, setLayers] = useState({ line: true, hotspots: true });
+  const [layers, setLayers] = useState({ line: true, corridorRisk: true, hotspots: true });
   const [inspected, setInspected] = useState(() => {
     try {
       const saved = localStorage.getItem('inspectedSegments');
@@ -718,20 +762,26 @@ export default function App() {
 
   const loadData = useCallback(() => {
     setLoading(true);
-    const apply = ([hs, ls]) => {
+    const apply = ([hs, ls, cr]) => {
       const records = parseHotspots(hs.data);
       if (records.length) {
         setSpots(records);
         if (ls && ls.data && ls.data.features) setLines(ls.data);
+        if (cr && cr.data && cr.data.features) setCorridorRisk(cr.data);
         setSelected(records[0]);
         setFitKey((k) => k + 1);
       }
       setLoading(false);
     };
-    Promise.all([axios.get('/hotspots', { params: { limit: 5000 } }), axios.get('/transmission-lines')])
+    const corridorRequest = apiClient.get('/india-corridor-risk').catch(() => ({ data: null }));
+    Promise.all([apiClient.get('/hotspots', { params: { limit: 5000 } }), apiClient.get('/transmission-lines'), corridorRequest])
       .then(apply)
       .catch(() =>
-        Promise.all([axios.get('/data/hotspots.geojson'), axios.get('/data/transmission-lines.geojson')])
+        Promise.all([
+          axios.get('/data/hotspots.geojson'),
+          axios.get('/data/transmission-lines.geojson'),
+          axios.get('/data/india_corridor_risk.geojson').catch(() => ({ data: null })),
+        ])
           .then(apply)
           .catch(() => setLoading(false))
       );
@@ -771,11 +821,11 @@ export default function App() {
     page === 'Overview' ? (
       <Overview
         spots={filtered} lines={lines} layers={layers} pick={pick}
-        selected={selected} fitKey={fitKey} inspectedCount={inspected.size}
+        corridorRisk={corridorRisk} selected={selected} fitKey={fitKey} inspectedCount={inspected.size}
       />
     ) : page === 'Corridor explorer' ? (
       <Explorer
-        spots={filtered} allSpots={spots} lines={lines}
+        spots={filtered} allSpots={spots} lines={lines} corridorRisk={corridorRisk}
         layers={layers} setLayers={setLayers}
         riskFilter={riskFilter} setRiskFilter={setRiskFilter}
         maxDist={maxDist} setMaxDist={setMaxDist}

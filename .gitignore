@@ -23,18 +23,24 @@ share/python-wheels/
 *.egg
 MANIFEST
 
-# Virtual environments
+# Virtual environments and environment variables
 .env
+.env.*
+!.env.example
 .venv
 env/
 venv/
 ENV/
 env.bak/
 venv.bak/
+*.db
+*.sqlite
+*.sqlite3
 
-# IDE
+# IDE & AI assistants
 .vscode/
 .idea/
+.claude/
 *.swp
 *.swo
 *~
@@ -62,10 +68,9 @@ logs/
 # API / Dashboard
 dashboard/node_modules/
 dashboard/build/
-dashboard/.env.local
-dashboard/.env.development.local
-dashboard/.env.test.local
-dashboard/.env.production.local
+dashboard/.env
+dashboard/.env.*
+!dashboard/.env.example
 dashboard/npm-debug.log*
 dashboard/yarn-debug.log*
 dashboard/yarn-error.log*

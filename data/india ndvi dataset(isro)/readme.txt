@@ -18,3 +18,5 @@ DISCLAIMER
 1.	By using the remote sensing data and products from this portal, user agrees that NRSC will not be liable for any direct or indirect loss arising from the use of the information.
 2.	 Adequate metadata, technical documents, methodology and accuracies, and Frequently Asked Questions (FAQ) sections are included for reference, in this portal. While, sufficient care has been taken to provide and integrate information from various sources in a reliable manner for value addition in the map visualization, NRSC / ISRO disowns responsibility for any inadvertent errors, beyond its limitations.
 3.	This portal has been compiled in good faith by NRSC, but no representation is made or warranty given (either express or implied) as to the completeness or accuracy of the information it contains when comparing the datasets from some other sources. 
+
+Local project reference: data_source_manifest.json in the EcoGrid-Sentinel repository root lists project data sources.

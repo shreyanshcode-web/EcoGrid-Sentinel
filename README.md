@@ -583,3 +583,10 @@ MIT License — Hackathon prototype for **SIH1379**.
 Built for Smart India Hackathon 2025 — Problem Statement **SIH1379**
 
 </div>
+
+## Project files
+
+- [requirements.txt](requirements.txt)
+- [src](src)
+- [tests](tests)
+- [dashboard](dashboard)

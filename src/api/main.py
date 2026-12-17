@@ -13,6 +13,7 @@ infrastructure data sensitivity requires proper authentication.
 
 import json
 import csv
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -33,10 +34,27 @@ app = FastAPI(
     version="0.1.0",
 )
 
+def _build_allowed_origins() -> List[str]:
+    origins = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
+    for env_key in ("FRONTEND_URL", "ALLOWED_ORIGINS"):
+        raw = os.getenv(env_key, "")
+        for origin in raw.split(","):
+            cleaned = origin.strip().rstrip("/")
+            if cleaned and cleaned not in origins:
+                origins.append(cleaned)
+    return origins
+
+
 # CORS for dashboard access
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allow all for hackathon demo
+    allow_origins=_build_allowed_origins(),
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -228,6 +246,8 @@ def create_geojson_response(hotspots: List[Dict]) -> Dict:
                     "risk_category": h.get("risk_category"),
                     "vegetation_fraction": h.get("vegetation_fraction", 0),
                     "mean_dist_to_line_m": h.get("mean_dist_to_line_m", 0),
+                    "ndvi": h.get("ndvi", h.get("mean_ndvi")),
+                    "vegetation_level": h.get("vegetation_level"),
                 },
                 "geometry": h["geometry"] if isinstance(h["geometry"], dict) else None,
             }
@@ -247,6 +267,13 @@ def create_geojson_response(hotspots: List[Dict]) -> Dict:
 # =============================================================================
 # API Endpoints
 # =============================================================================
+
+
+@app.get("/health")
+@app.get("/api/health")
+async def health():
+    """Health check endpoint for Render and monitoring."""
+    return {"status": "ok", "service": "ecogrid-sentinel-api"}
 
 
 @app.get("/")
@@ -471,4 +498,4 @@ async def get_hotspot_ndvi(hotspot_id: int):
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
